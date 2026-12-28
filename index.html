@@ -38,7 +38,7 @@ table{width:100%;border-collapse:collapse}td{border-bottom:1px solid var(--line)
 <nav id="nav"></nav>
 <script>
 const FILE=decodeURIComponent(location.pathname.split('/').pop()||'index.html').toLowerCase(),KEY='giaoan-'+FILE;
-let S={week:1,day:0,sets:{},kg:{},log:{},extra:{},reps:{},hist:[],body:{},names:{},titles:{},ab:{},food:{},mins:{},pick:''};
+let S={week:1,day:0,sets:{},kg:{},log:{},extra:{},reps:{},hist:[],body:{},names:{},titles:{},mysizes:[],size:{},meals:{},myfood:[],food1:'',custom:[],added:{},ab:{},food:{},mins:{},pick:''};
 try{Object.assign(S,JSON.parse(localStorage.getItem(KEY)||(FILE=='hana.html'&&localStorage.getItem('giaoan-v1'))||'{}'))}catch(e){}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 // [tên, hiệp, rep, giây nghỉ, là FST-7]
@@ -87,6 +87,51 @@ function abPlan(){const d=DAYS[S.day],p=phase(S.week),o=S.ab[S.day]||{};
  return{r:o.r??p.ab(d.ab),rest:o.rest??d.ab.rest,txt:o.txt??d.ab.txt};}
 async function abText(i){const[ok,v]=await ask('Nội dung afterburn (bài, thời gian, số rep). Để trống để về mặc định:',[['Lưu',1],['Đóng',0]],S.ab[i]?.txt??DAYS[i].ab.txt);if(!ok)return;
  const o=S.ab[i]??={};if(v.trim())o.txt=v.trim();else delete o.txt;save();render();}
+const BASE=DAYS.map(d=>({...d,ex:[...d.ex]}));
+// buổi và bài tự thêm; xoá chỉ đánh dấu ẩn để lịch sử không bị lệch
+function build(){DAYS.length=0;
+ BASE.forEach(d=>DAYS.push({...d,ex:[...d.ex]}));
+ S.custom.forEach((c,k)=>DAYS.push({n:'Buổi '+(BASE.length+k+1),t:c.t,ex:[],del:c.del}));
+ DAYS.forEach((d,i)=>(S.added[i]||[]).forEach(x=>d.ex.push([x.n,x.s,x.rep,x.rest,0,x])));
+ if(!DAYS[S.day]||DAYS[S.day].del)S.day=0;}
+async function addDay(){const[ok,v]=await ask('Tên buổi mới, ví dụ "Thứ 7 · Mông nhẹ":',[['Thêm',1],['Đóng',0]],'');if(!ok||!v.trim())return;
+ S.custom.push({t:v.trim()});S.day=BASE.length+S.custom.length-1;save();render();}
+async function addEx(){const day=S.day,[ok,name]=await ask('Tên bài tập:',[['Tiếp',1],['Đóng',0]],'');if(!ok||!name.trim())return;
+ const[ok2,v]=await ask('Số hiệp x rep, số giây nghỉ:',[['Thêm',1],['Đóng',0]],'3 x 10–12, 60');if(!ok2)return;
+ const m=v.match(/^\s*(\d+)\s*[x×*]\s*([^,]+?)\s*(?:,\s*(\d+).*)?$/i);
+ if(!m||!+m[1]){say('Nhập theo mẫu: 3 x 10–12, 60');return}
+ (S.added[day]??=[]).push({n:name.trim(),s:Math.min(+m[1],20),rep:esc(m[2].replace(/-/g,'–')),rest:+m[3]||60});save();render();}
+// [tên, kcal, đạm g] trên 100 g phần ăn được, số làm tròn để ước tính
+const FOODS=[['Cơm trắng',130,2.7],['Ức gà chín',165,31],['Đùi gà bỏ da chín',180,25],['Thịt bò nạc chín',200,28],['Thịt heo nạc chín',170,28],['Ba chỉ heo chín',450,15],['Cá trắng (lóc, basa...) chín',120,21],['Cá hồi chín',208,22],['Tôm luộc',100,23],['Trứng gà (1 quả ≈ 55 g)',145,12.5],['Đậu phụ',95,11],['Khoai lang luộc',86,1.6],['Bún tươi',110,1.7],['Bánh phở',110,2],['Bánh mì',265,9],['Yến mạch khô',380,13],['Chuối',89,1.1],['Sữa chua không đường',65,3.5],['Sữa chua Hy Lạp không đường',73,10],['Sữa tươi không đường',62,3.3],['Whey (bột)',390,78],['Rau luộc',30,2],['Dưa leo',15,0.7],['Dầu ăn',884,0],['Bơ đậu phộng',590,25]];
+const foodList=()=>[...FOODS,...S.myfood];
+function sumDay(t){const a=S.meals[t]||[];if(a.length)S.food[t]={kcal:Math.round(a.reduce((x,m)=>x+m.kcal,0)),protein:Math.round(a.reduce((x,m)=>x+m.p,0))};else delete S.food[t];}
+function addMeal(){const f=foodList().find(x=>x[0]==document.getElementById('food').value),g=num(document.getElementById('gram').value);
+ if(!g){say('Nhập số gram.');return}
+ const t=iso();(S.meals[t]??=[]).push({n:f[0],g,kcal:f[1]*g/100,p:f[2]*g/100});S.food1=f[0];sumDay(t);save();render();}
+async function addFood(){const[ok,n]=await ask('Tên món:',[['Tiếp',1],['Đóng',0]],'');if(!ok||!n.trim())return;
+ const[ok2,v]=await ask('Trên 100 g: calo, đạm (g). Xem trên nhãn sản phẩm.',[['Lưu',1],['Đóng',0]],'');if(!ok2)return;
+ const[k,p]=v.split(/[,;\/]\s+|[;\/]|\s+/).filter(Boolean).map(num);
+ if(!k){say('Nhập theo mẫu: 165 31');return}
+ S.myfood.push([n.trim(),k,p||0]);S.food1=n.trim();save();render();}
+function mealBox(){const t=iso(),a=S.meals[t]||[],tot=S.food[t]||{};
+ return`<h1>Khẩu phần hôm nay</h1><div class="card"><label>Món<select id="food" style="width:100%">${foodList().map(f=>`<option value="${esc(f[0])}" ${f[0]==S.food1?'selected':''}>${esc(f[0])} · ${f[1]} kcal/100g</option>`).join('')}</select></label>
+ <label>Số gram<input id="gram" inputmode="decimal" style="width:100%" placeholder="ví dụ 120"></label>
+ <div class="row" style="margin-top:8px"><button class="on" data-meal="1">Thêm vào hôm nay</button><button data-newfood="1">+ Món mới</button></div></div>
+ <div class="card"><div class="big">${tot.kcal||0} kcal · ${tot.protein||0} g đạm</div><div class="mut">Mục tiêu: 1.550–1.700 kcal, đạm 100–120 g</div>${a.length?'<table>'+a.map((m,i)=>`<tr><td>${esc(m.n)}<div class="mut">${m.g} g</div></td><td>${Math.round(m.kcal)} kcal · ${Math.round(m.p)} g đạm</td><td><button data-delmeal="${i}" aria-label="Xoá món">✕</button></td></tr>`).join('')+'</table>':''}</div>
+ <div class="mut">Cân thức ăn sau khi nấu. Nhớ ghi cả dầu ăn. Số liệu là ước tính.</div>`;}
+const SIZES=[['arm','Vòng tay'],['shoulder','Độ rộng vai'],['waist','Vòng eo'],['hip','Vòng mông'],['thigh','Vòng đùi']];
+let sizeDate='';
+const sizes=()=>[...SIZES,...S.mysizes];
+async function addSize(){const[ok,v]=await ask('Tên số đo mới, ví dụ "Bắp chân":',[['Thêm',1],['Đóng',0]],'');if(!ok||!v.trim())return;
+ S.mysizes.push(['c'+Date.now(),v.trim()]);save();render();}
+async function delSize(k){const[ok]=await ask('Xoá loại số đo này và các số đã nhập cho nó?',[['Xoá',1],['Đóng',0]]);if(!ok)return;
+ S.mysizes=S.mysizes.filter(x=>x[0]!=k);for(const d in S.size){delete S.size[d][k];if(!Object.keys(S.size[d]).length)delete S.size[d]}save();render();}
+function sizeBox(){const t=sizeDate||iso(),v=S.size[t]||{},keys=Object.keys(S.size).sort().reverse();
+ return`<h1>Số đo (cm)</h1><div class="card"><label>Ngày đo <input type="date" id="sdate" value="${t}"></label><div class="grid2" style="margin-top:8px">${sizes().map(([k,l])=>`<label>${esc(l)}${k[0]=='c'?` <button data-delsize="${k}" aria-label="Xoá ${esc(l)}">✕</button>`:''}<input inputmode="decimal" data-size="${k}" value="${v[k]||''}"></label>`).join('')}</div>
+ <button data-addsize="1" style="margin:8px 0">+ Thêm số đo</button>
+ <div class="mut">Đo cùng giờ, cùng vị trí, không siết thước. Vai: đo ngang lưng giữa hai mỏm vai, nhờ người khác đo.</div></div>
+ ${keys.length?'<div class="card"><b>Lịch sử đo</b>'+keys.slice(0,8).map(k=>`<div style="margin-top:6px">${dm(k)}<div class="mut">${sizes().filter(([x])=>S.size[k][x]).map(([x,l])=>esc(l)+' '+S.size[k][x]).join(' · ')}</div></div>`).join('')+'</div>':''}`;}
+const sizeCharts=()=>'<h1>Biểu đồ số đo</h1>'+sizes().map(([k,l])=>chart(esc(l),Object.keys(S.size).sort().filter(d=>S.size[d][k]).map(d=>[d,S.size[d][k]]),'cm')).join('');
 function mins(){const d=DAYS[S.day],p=phase(S.week),m=S.mins[S.day]||{};
  return{lift:m.lift??45,ab:m.ab??(d.ab?abPlan().r*2:0),cardio:m.cardio??(d.cardio?p.cardio:0)};}
 // kcal ước tính = MET × 3,5 × cân nặng / 200 × phút
@@ -94,6 +139,7 @@ function burn(){const kg=bodyKg(),m=mins();return kg?Math.round((5*m.lift+8*m.ab
 function finish(){
  const d=DAYS[S.day],ex=d.ex.map((_,i)=>{const q=plan(i),id=S.week+'-'+S.day+'-'+i,k=S.day+'-'+i;
   let done=0;for(let j=0;j<q.n;j++)if(S.sets[id+'-'+j])done++;
+  if(d.ex[i][5]?.del)return{name:q.name,kg:0,reps:0,done:0,plan:0};
   return{name:q.name,assist:q.base.startsWith('Assisted'),kg:num(S.kg[k]),reps:num(S.reps[k]),done,plan:q.n};});
  const sets=ex.reduce((a,e)=>a+e.done,0);
  if(!sets){say('Hãy tick ít nhất 1 hiệp trước khi lưu.');return}
@@ -152,20 +198,21 @@ function charts(){
  return`<h1>Biểu đồ</h1>`+chart('Cân nặng',Object.keys(S.body).sort().map(k=>[k,S.body[k]]),'kg')+
  (names.length?`<select id="pick" style="width:100%">${names.map(n=>`<option value="${esc(n)}" ${n==pick?'selected':''}>${esc(n)}</option>`).join('')}</select>`:'')+
  chart('Mức tạ theo bài',sorted.flatMap(h=>h.ex.filter(e=>e.name==pick&&e.kg).map(e=>[h.date,e.kg])),'kg')+
- chart('Tổng khối lượng tạ mỗi ngày',Object.entries(vol),'kg',true);}
+ chart('Tổng khối lượng tạ mỗi ngày',Object.entries(vol),'kg',true)+sizeCharts();}
 function timer(s){clearInterval(T);const el=document.getElementById('timer'),end=Date.now()+s*1000;el.style.display='block';
  const tick=()=>{const l=Math.ceil((end-Date.now())/1000);el.textContent=l>0?'Nghỉ '+l+'s':'Tập tiếp!';if(l<=0){clearInterval(T);navigator.vibrate&&navigator.vibrate(400);setTimeout(()=>el.style.display='none',2500)}};tick();T=setInterval(tick,250);}
 function workout(){
  const d=DAYS[S.day],p=phase(S.week);
  let h=`<div class="row"><label>Tuần <select id="week">${[1,2,3,4,5,6,7,8].map(w=>`<option ${w==S.week?'selected':''}>${w}</option>`).join('')}</select></label></div>
- <div class="row" style="margin-top:8px">${DAYS.map((x,i)=>`<button data-day="${i}" class="${i==S.day?'on':''}">${x.n}</button>`).join('')}</div>
+ <div class="row" style="margin-top:8px">${DAYS.map((x,i)=>x.del?'':`<button data-day="${i}" class="${i==S.day?'on':''}">${x.n}</button>`).join('')}<button data-addday="1">+ Buổi</button></div>
  <h1>${esc(dayTitle(S.day))} <button data-title="${S.day}" aria-label="Sửa tên lịch">✎</button></h1><div class="mut">${p.rir}. Khởi động 8 phút.</div>`;
- d.ex.forEach((_,i)=>{
+ d.ex.forEach((ex,i)=>{if(ex[5]?.del)return;
   const{name,base,rep,rest,fst,n}=plan(i),id=S.week+'-'+S.day+'-'+i,kid=S.day+'-'+i;
-  h+=`<div class="card"><b>${fst?'FST-7 · ':''}${esc(name)}</b> <button data-rename="${kid}" aria-label="Sửa tên bài">✎</button><div class="mut">${n} hiệp × ${rep} · nghỉ ${rest}s</div><div class="row">${Array.from({length:n},(_,j)=>`<button class="set ${S.sets[id+'-'+j]?'on':''}" data-set="${id}-${j}" data-rest="${rest}">${j+1}</button>`).join('')}<button data-extra="${kid}" data-by="-1" aria-label="Bớt hiệp">−</button><button data-extra="${kid}" data-by="1" aria-label="Thêm hiệp">+</button></div><div class="grid2" style="margin-top:8px"><label>Tạ (kg)<input inputmode="decimal" data-kg="${kid}"></label><label>Rep đạt (hiệp thấp nhất)<input inputmode="numeric" data-reps="${kid}"></label></div><div class="mut">${suggest(name,rep,base)}</div><div class="mut">⚡ ${boost(name,base,fst)}</div></div>`;});
+  h+=`<div class="card"><b>${fst?'FST-7 · ':''}${esc(name)}</b> ${ex[5]?`<button data-delex="${i}" aria-label="Xoá bài">✕</button> `:''}<button data-rename="${kid}" aria-label="Sửa tên bài">✎</button><div class="mut">${n} hiệp × ${rep} · nghỉ ${rest}s</div><div class="row">${Array.from({length:n},(_,j)=>`<button class="set ${S.sets[id+'-'+j]?'on':''}" data-set="${id}-${j}" data-rest="${rest}">${j+1}</button>`).join('')}<button data-extra="${kid}" data-by="-1" aria-label="Bớt hiệp">−</button><button data-extra="${kid}" data-by="1" aria-label="Thêm hiệp">+</button></div><div class="grid2" style="margin-top:8px"><label>Tạ (kg)<input inputmode="decimal" data-kg="${kid}"></label><label>Rep đạt (hiệp thấp nhất)<input inputmode="numeric" data-reps="${kid}"></label></div><div class="mut">${suggest(name,rep,base)}</div><div class="mut">⚡ ${boost(name,base,fst)}</div></div>`;});
  if(d.ab){const q=abPlan(),step=(k,l,v,by)=>`<div class="row" style="margin-top:6px"><button data-ab="${k}" data-by="-${by}" aria-label="Giảm ${l}">−</button><b>${v}</b><button data-ab="${k}" data-by="${by}" aria-label="Tăng ${l}">+</button><span class="mut">${l}</span></div>`;
   h+=`<div class="card"><b>Afterburn</b> <button data-abtext="${S.day}" aria-label="Sửa bài afterburn">✎</button><div>${esc(q.txt)}</div><div class="mut">⚡ ${abTip()}</div>${step('r','vòng',q.r,1)}${step('rest','giây nghỉ giữa vòng',q.rest,15)}<div class="row" style="margin-top:8px"><button data-timer="${q.rest}">Bấm giờ nghỉ</button><button data-abreset="1">Về mặc định</button></div></div>`;}
  if(d.cardio)h+=`<div class="card"><b>Đi dốc nhẹ (zone 2) · ${p.cardio} phút</b></div>`;
+ h+=`<div class="row"><button data-addex="1">+ Thêm bài</button>${S.day>=BASE.length?'<button data-delday="1">Xoá buổi này</button>':''}</div>`;
  const m=mins();
  h+=`<div class="card"><b>Calo đốt buổi này (ước tính)</b><div class="three">${[['lift','Phút tập tạ'],['ab','Phút afterburn'],['cardio','Phút cardio']].map(([k,l])=>`<label>${l}<input inputmode="numeric" data-min="${k}" value="${m[k]}"></label>`).join('')}</div><div class="big" id="burn">${burn()?'≈ '+burn()+' kcal':'Cần nhập cân nặng'}</div><div class="mut">Sai số lớn, chỉ để tham khảo. Không cần ăn bù theo số này.</div></div>`;
  h+=`<div class="card"><label>Ngày tập <input type="date" id="date" value="${pickDate||iso()}"></label></div>`;
@@ -181,13 +228,14 @@ const INFO=`<h1>Dinh dưỡng và cardio</h1>
 function track(){
  const rows=['Cân nặng TB tuần (kg)','Vòng eo (cm)','Vòng mông (cm)','Vòng đùi (cm)','Tạ hip thrust'];
  const t=iso(),f=S.food[t]||{};
- return `<h1>Hôm nay ${dm(t)}</h1><div class="card grid2"><label>Cân nặng (kg)<input inputmode="decimal" data-body="${t}" value="${S.body[t]||''}"></label><label>Calo đã ăn<input inputmode="numeric" data-food="kcal" value="${f.kcal||''}"></label><label>Đạm (g)<input inputmode="numeric" data-food="protein" value="${f.protein||''}"></label><div class="mut">Mục tiêu: 1.550–1.700 kcal, đạm 100–120 g</div></div>
+ return `<h1>Hôm nay ${dm(t)}</h1><div class="card grid2"><label>Cân nặng (kg)<input inputmode="decimal" data-body="${t}" value="${S.body[t]||''}"></label><div class="mut">Nhập món ăn theo gram ở tab Ăn uống.</div></div>
  <div class="card"><b>7 ngày ghi gần nhất</b><table>${Object.keys(S.food).sort().slice(-7).reverse().map(k=>`<tr><td>${dm(k)}</td><td>${S.food[k].kcal||'–'} kcal</td><td>${S.food[k].protein||'–'} g đạm</td></tr>`).join('')}</table></div>
- <div class="card"><b>Sao lưu</b><div class="row"><button data-export="1">Tải file sao lưu</button><label>Khôi phục <input type="file" id="imp" accept=".json"></label></div></div><h1>Theo dõi</h1><div class="mut">Ghi mỗi 2 tuần, kèm ảnh cùng góc, cùng ánh sáng. Dữ liệu chỉ lưu trên máy này.</div>`+
- ['Đầu kỳ','Tuần 2','Tuần 4','Tuần 6','Tuần 8'].map((w,i)=>`<div class="card"><b>${w}</b><table>${rows.map((r,j)=>`<tr><td>${r}</td><td><input data-log="${i}-${j}"></td></tr>`).join('')}</table></div>`).join('');
+ <div class="card"><b>Sao lưu</b><div class="row"><button data-export="1">Tải file sao lưu</button><label>Khôi phục <input type="file" id="imp" accept=".json"></label></div></div>${sizeBox()}`+(Object.values(S.log).some(x=>x)?`<h1>Bảng cũ</h1><div class="mut">Ghi mỗi 2 tuần, kèm ảnh cùng góc, cùng ánh sáng. Dữ liệu chỉ lưu trên máy này.</div>`+
+ ['Đầu kỳ','Tuần 2','Tuần 4','Tuần 6','Tuần 8'].map((w,i)=>`<div class="card"><b>${w}</b><table>${rows.map((r,j)=>`<tr><td>${r}</td><td><input data-log="${i}-${j}"></td></tr>`).join('')}</table></div>`).join(''):'');
 }
 function render(){
- document.getElementById('app').innerHTML=tab=='tap'?workout():tab=='info'?INFO:tab=='cal'?calendar():tab=='chart'?charts():track();
+ build();
+ document.getElementById('app').innerHTML=tab=='tap'?workout():tab=='info'?mealBox()+INFO:tab=='cal'?calendar():tab=='chart'?charts():track();
  document.querySelectorAll('[data-kg]').forEach(e=>e.value=S.kg[e.dataset.kg]||'');
  document.querySelectorAll('[data-reps]').forEach(e=>e.value=S.reps[e.dataset.reps]||'');
  document.querySelectorAll('[data-log]').forEach(e=>e.value=S.log[e.dataset.log]||'');
@@ -199,6 +247,15 @@ document.addEventListener('click',e=>{
  if(d.abtext){abText(+d.abtext);return}
  if(d.ab){const q=abPlan();(S.ab[S.day]??={})[d.ab]=Math.max(d.ab=='r'?1:15,q[d.ab]+ +d.by)}
  if(d.abreset){delete S.ab[S.day];if(S.mins[S.day])delete S.mins[S.day].ab}
+ if(d.addday){addDay();return}
+ if(d.addex){addEx();return}
+ if(d.delex||d.delday){const day=S.day,i=+d.delex;ask(d.delday?'Xoá buổi tự thêm này? Lịch sử đã lưu vẫn còn.':'Xoá bài này?',[['Xoá',1],['Đóng',0]]).then(([ok])=>{if(!ok)return;
+  if(d.delday){S.custom[day-BASE.length].del=true;S.day=0}else S.added[day][i-(BASE[day]?.ex.length||0)].del=true;save();render()});return}
+ if(d.meal){addMeal();return}
+ if(d.newfood){addFood();return}
+ if(d.delmeal){const t=iso();S.meals[t].splice(+d.delmeal,1);sumDay(t)}
+ if(d.addsize){addSize();return}
+ if(d.delsize){e.preventDefault();delSize(d.delsize);return}
  if(d.title){retitle(+d.title);return}
  if(d.rename){rename(d.rename);return}
  if(d.finish){finish();render();return}
@@ -215,9 +272,11 @@ document.addEventListener('click',e=>{
 document.addEventListener('input',e=>{const d=e.target.dataset;if(d.kg)S.kg[d.kg]=e.target.value;if(d.log)S.log[d.log]=e.target.value;if(d.reps)S.reps[d.reps]=e.target.value;
  if(d.body){const n=num(e.target.value);if(n)S.body[d.body]=n;else delete S.body[d.body]}
  if(d.food){const t=iso();(S.food[t]??={})[d.food]=num(e.target.value)||''}
+ if(d.size){const t=sizeDate||iso(),o=S.size[t]??={},n=num(e.target.value);if(n)o[d.size]=n;else delete o[d.size];if(!Object.keys(o).length)delete S.size[t]}
  if(d.min){(S.mins[S.day]??={})[d.min]=num(e.target.value);const k=burn();document.getElementById('burn').textContent=k?'≈ '+k+' kcal':'Cần nhập cân nặng'}
  save()});
-document.addEventListener('change',e=>{if(e.target.id=='date')pickDate=e.target.value;
+document.addEventListener('change',e=>{if(e.target.id=='sdate'){sizeDate=e.target.value;render();return}
+ if(e.target.id=='date')pickDate=e.target.value;
  if(e.target.id=='pick'){S.pick=e.target.value;save();render()}
  if(e.target.id=='imp'&&e.target.files[0])e.target.files[0].text().then(t=>{try{const o=JSON.parse(t);if(!Array.isArray(o.hist))throw 0;Object.assign(S,o);save();render();say('Đã khôi phục.')}catch(x){say('File không hợp lệ.')}});if(e.target.id=='week'){S.week=+e.target.value;save();render()}});
 render();
